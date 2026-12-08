@@ -33,7 +33,8 @@ def member(db,user,doc_id):
 
 
 def manages(db,user,doc):
-    return user['role']=='admin' or user.get('id')==doc['owner_id'] or member(db,user,doc['id'])=='manage'
+    team=db.execute("SELECT 1 FROM standard_team WHERE doc_id=? AND user_id=? AND role='leader'",(doc['id'],user.get('id'))).fetchone()
+    return user['role']=='admin' or user.get('id')==doc['owner_id'] or bool(team)
 
 
 def require_manager(core,db,user,doc):

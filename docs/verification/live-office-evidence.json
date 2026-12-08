@@ -1,0 +1,28 @@
+{
+  "verified_at": "2026-12-08T22:30:00+08:00",
+  "environment": "isolated SQLite acceptance database and existing ONLYOFFICE server",
+  "old_version": "V1.1",
+  "new_version": "V1.1.r1",
+  "revision_authors": [
+    "admin",
+    "editor"
+  ],
+  "checks": [
+    "two simultaneous accounts",
+    "cross-account revision visibility",
+    "autosave callback",
+    "final close callback",
+    "native Word comparison",
+    "PDF conversion and rendered text"
+  ],
+  "files": {
+    "unified-word-result.docx": {
+      "sha256": "0f1fbd116d1b117c14aa60a1233400f3f11d03ac3b3e96c3ead2298757d97697",
+      "bytes": 25603
+    },
+    "unified-word-export.pdf": {
+      "sha256": "03d75b029fa48a8287bb3a877d28a229eb83e6992074f0feaa8090a1e3bfee5b",
+      "bytes": 95013
+    }
+  }
+}

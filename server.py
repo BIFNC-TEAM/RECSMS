@@ -5,6 +5,7 @@ import difflib
 import hashlib
 import hmac
 import io
+import csv
 import json
 import os
 from pathlib import Path
@@ -26,6 +27,8 @@ import object_store
 import shared_cache
 import workspace
 import content_pages
+import studio
+import backups
 import zipfile
 import xml.etree.ElementTree as ET
 from contextlib import contextmanager
@@ -115,6 +118,9 @@ def init():
         review_issues.init(db)
         workspace.init(sys.modules[__name__], db)
         content_pages.init(db)
+        studio.init(db)
+        workspace.init_management(db)
+        studio.migrate(sys.modules[__name__],db)
 
 
 def required(data, field, maximum=1000):
@@ -130,45 +136,12 @@ def require_role(user, *roles):
 
 
 def document(db, user, doc_id, write=False):
-    doc = db.execute('SELECT d.*,EXISTS(SELECT 1 FROM branch_archives a WHERE a.doc_id=d.id AND a.restored_at IS NULL) AS is_archived FROM documents d WHERE d.id=?', (doc_id,)).fetchone()
-    if not doc or db.execute('SELECT 1 FROM deleted_documents WHERE doc_id=?', (doc_id,)).fetchone():
-        raise Error('文档不存在', 404)
-    if not write:
-        return doc  # Every authenticated account can read documents; write checks remain below.
-    if write and db.execute('SELECT 1 FROM legacy_materials WHERE doc_id=?', (doc_id,)).fetchone():
-        raise Error('旧流程资料仅保留查阅，请在统一在编稿中编辑', 409)
-    if write and doc['state'] not in ('draft', 'public'):
-        raise Error('发布版本永久只读，请由管理员开启下一轮编辑', 409)
-    user=dict(user)
-    scoped=accounts.member(db,user,doc_id)
-    manager=accounts.manages(db,user,doc)
-    if write and doc['state'] == 'public' and not manager:
-        raise Error('公开阶段仅管理员可编辑', 403)
-    if write and doc['is_archived']:
-        raise Error('分支已归档，请先由平台管理员恢复归档', 409)
-    if manager:
-        return doc
-    if db.execute('SELECT 1 FROM document_members m JOIN users u ON u.phone=m.phone WHERE m.doc_id=? AND u.id=? AND m.revoked=1',(doc_id,user.get('id'))).fetchone():
-        raise Error('文档邀请已撤销',403)
-    if scoped:
-        return doc
-    if write and user['role'] != 'editor':
-        raise Error('需要起草角色', 403)
-    # Explicit ACLs restrict access; absent ACLs are shared with authenticated users.
-    scopes = [('document', doc['id'])]
-    directory_id = doc['directory_id']
-    while directory_id:
-        scopes.append(('directory', directory_id))
-        parent = db.execute('SELECT parent_id FROM directories WHERE id=?', (directory_id,)).fetchone()
-        directory_id = parent['parent_id'] if parent else None
-    for scope, target in scopes:
-        if target is None:
-            continue
-        grants = db.execute('SELECT user_id,access FROM grants WHERE scope=? AND target_id=?', (scope, target)).fetchall()
-        if grants:
-            own = next((g for g in grants if g['user_id'] == user['id']), None)
-            if not own or (write and own['access'] != 'edit'):
-                raise Error('无文档或目录访问权限', 403)
+    doc=db.execute('SELECT d.*,EXISTS(SELECT 1 FROM branch_archives a WHERE a.doc_id=d.id AND a.restored_at IS NULL) AS is_archived FROM documents d WHERE id=?',(doc_id,)).fetchone()
+    if not doc or db.execute('SELECT 1 FROM deleted_documents WHERE doc_id=?',(doc_id,)).fetchone():
+        raise Error('文档不存在',404)
+    workspace.check_access(sys.modules[__name__],db,user,doc,write=write)
+    if write and (doc['is_archived'] or db.execute('SELECT 1 FROM legacy_materials WHERE doc_id=?',(doc_id,)).fetchone()):
+        raise Error('归档资料只读',409)
     return doc
 
 
@@ -183,12 +156,15 @@ def add_version(db, user, doc, data, source=None):
     label = required(data, 'label', 80)
     note = required(data, 'note', 2000)
     body = data.get('body', source['body'] if source else '')
+    structured = studio.clauses(db, doc['id']) if studio.structured(db, doc['id']) else None
+    if structured is not None:
+        body = studio.body_text(structured)
     if not isinstance(body, str) or len(body) > 2_000_000:
         raise Error('正文格式错误或过大')
     vid = db.execute('INSERT INTO versions(doc_id,label,body,note,author,created) VALUES(?,?,?,?,?,?)',
                      (doc['id'], label, body, note, user['username'], now())).lastrowid
     if source:
-        db.execute('INSERT INTO attachments(version_id,name,data,sha256) SELECT ?,name,data,sha256 FROM attachments WHERE version_id=?', (vid, source['id']))
+        db.execute('INSERT INTO attachments(version_id,name,data,sha256,purpose,issue_id) SELECT ?,name,data,sha256,purpose,issue_id FROM attachments WHERE version_id=?', (vid, source['id']))
         if source['body'] == body:
             onlyoffice.copy_file(db, source['id'], vid)
     previous = doc['current_version']
@@ -200,6 +176,9 @@ def add_version(db, user, doc, data, source=None):
     next_state = 'public' if doc['state'] == 'public' else 'draft'
     db.execute('UPDATE documents SET current_version=?,state=?,updated=? WHERE id=?', (vid, next_state, now(), doc['id']))
     db.execute('UPDATE document_cycles SET approved_version=NULL WHERE doc_id=?', (doc['id'],))
+    if studio.project(db,doc['id']):
+        db.execute('UPDATE standard_projects SET revision=revision+1 WHERE doc_id=?',(doc['id'],))
+        db.execute('INSERT INTO standard_snapshots(version_id,content,number,title) VALUES(?,?,?,?)', (vid, json.dumps(structured or [], ensure_ascii=False),doc['number'],doc['title']))
     return vid
 
 
@@ -288,6 +267,10 @@ def collab_route(db, user, doc, method, query, data):
 def route(db, user, method, path, query, data):
     core = sys.modules[__name__]
     parts = path.strip('/').split('/')
+    if path == '/api/studio-projects' and method == 'POST':
+        return studio.create(core, db, user, data)
+    if path == '/api/studio-releases' and method == 'GET':
+        return studio.releases(core,db,user,query.get('doc_id'))
     if path == '/api/office-settings':
         return onlyoffice.config_api(core, db, user, method, data)
     if path == '/api/office-health' and method == 'GET':
@@ -326,37 +309,42 @@ def route(db, user, method, path, query, data):
                 raise Error('账号或手机号已被使用',409)
             audit(db, user, '新增用户', detail=data['username'])
         return [dict(r) for r in db.execute('SELECT id,username,role'+(',phone,phone_verified' if user['role']=='admin' else '')+' FROM users')]
+    if path == '/api/user-role' and method=='POST':
+        require_role(user,'admin')
+        uid=data.get('user_id'); role=data.get('role')
+        row=db.execute('SELECT * FROM users WHERE id=?',(uid,)).fetchone()
+        if not row or role not in ROLES: raise Error('账号或角色无效')
+        if row['role']=='admin' and role!='admin' and db.execute("SELECT COUNT(*) FROM users WHERE role='admin'").fetchone()[0]<=1:
+            raise Error('必须保留至少一名平台管理员',409)
+        db.execute('UPDATE users SET role=? WHERE id=?',(role,uid))
+        audit(db,user,'修改平台角色',detail=str(uid)+':'+role)
+        return {'ok':True}
     if path == '/api/directories':
-        if method == 'POST':
-            require_role(user, 'admin')
-            raise Error('目录已固定为单层分类，不再提供目录管理',410)
-        return [dict(r) for r in db.execute('SELECT * FROM directories ORDER BY id')]
-    if path == '/api/todos':
-        if method == 'POST':
-            db.execute('UPDATE todos SET done=1 WHERE id=? AND user_id=?', (data.get('id'), user['id']))
-        return [dict(r) for r in db.execute('SELECT * FROM todos WHERE user_id=? ORDER BY id DESC', (user['id'],))]
+        return workspace.directories(core,db,user,method,data)
+    if path == '/api/metadata-fields':
+        return workspace.fields(core,db,user,method,data)
+    if path == '/api/backups':
+        return backups.route(core,db,user,method,data)
+    if path == '/api/grants':
+        return workspace.grants(core,db,user,method,query,data)
     if path == '/api/audit':
-        require_role(user, 'admin')
-        clauses, args = [], []
-        for key, column in [('actor', 'actor'), ('doc_id', 'doc_id')]:
-            if query.get(key):
-                clauses.append(column + '=?'); args.append(query[key])
-        for key, operator in [('from', '>='), ('to', '<=')]:
-            if query.get(key):
-                clauses.append('created' + operator + '?'); args.append(query[key])
-        return [dict(r) for r in db.execute('SELECT * FROM audit' + (' WHERE ' + ' AND '.join(clauses) if clauses else '') + ' ORDER BY id DESC LIMIT 2000', args)]
-    if path == '/api/grants' and method == 'POST':
-        require_role(user, 'admin')
-        scope, target = data.get('scope'), data.get('target_id')
-        if scope not in ('document', 'directory') or data.get('access') not in ('read', 'edit'):
-            raise Error('权限参数无效')
-        table = 'documents' if scope == 'document' else 'directories'
-        if not db.execute('SELECT 1 FROM ' + table + ' WHERE id=?', (target,)).fetchone():
-            raise Error('授权目标不存在')
-        db.execute('INSERT INTO grants(scope,target_id,user_id,access) VALUES(?,?,?,?) ON CONFLICT(scope,target_id,user_id) DO UPDATE SET access=excluded.access',
-                   (scope, target, data.get('user_id'), data['access']))
-        audit(db, user, '权限变更', target if scope == 'document' else None, json.dumps(data, ensure_ascii=False))
-        return {'ok': True}
+        return workspace.audit_listing(core,db,user,query)
+    if path == '/api/todos':
+        if method=='POST':
+            db.execute('UPDATE todos SET done=1 WHERE id=? AND user_id=?',(data.get('id'),user['id']))
+        items=[]
+        for row in db.execute('SELECT * FROM todos WHERE user_id=? ORDER BY id DESC',(user['id'],)):
+            try:
+                if row['doc_id']: document(db,user,row['doc_id'])
+            except Error: continue
+            item=dict(row)
+            if item['kind']=='review':
+                vote=db.execute('SELECT submitted FROM standard_votes WHERE round_id=? AND user_id=?',(item['related_id'],user['id'])).fetchone()
+                round_row=db.execute('SELECT state FROM standard_rounds WHERE id=?',(item['related_id'],)).fetchone()
+                item['handled']=bool(vote and vote['submitted'] or round_row and round_row['state']=='closed')
+            else: item['handled']=None
+            items.append(item)
+        return items
     if path == '/api/documents':
         if method == 'POST':
             require_role(user, 'admin', 'editor')
@@ -371,47 +359,24 @@ def route(db, user, method, path, query, data):
                 ancestor = db.execute('SELECT parent_id FROM directories WHERE id=?', (ancestor,)).fetchone()['parent_id']
             doc_id = db.execute('INSERT INTO documents(number,title,directory_id,owner_id,tags,extra,created,updated) VALUES(?,?,?,?,?,?,?,?)',
                                 (required(data, 'number', 100), required(data, 'title', 300), directory, user['id'], str(data.get('tags', ''))[:1000], json.dumps(data.get('extra', {}), ensure_ascii=False), now(), now())).lastrowid
-            doc = document(db, user, doc_id, True)
+            doc = db.execute("SELECT * FROM documents WHERE id=?",(doc_id,)).fetchone()
             add_version(db, user, doc, data)
             db.execute('INSERT OR IGNORE INTO document_cycles(doc_id) VALUES(?)', (doc_id,))
+            visibility=data.get('visibility','workspace')
+            if visibility not in ('members','workspace'): raise Error('访问范围无效')
+            db.execute('UPDATE documents SET visibility=?,extra=? WHERE id=?',(visibility,workspace.validate_metadata(core,db,data),doc_id))
+            studio.enroll(core,db,doc_id,{**data,'new':True})
             audit(db, user, '创建文档', doc_id)
             return {'id': doc_id}
-        result = []
-        favorites = {r['doc_id'] for r in db.execute('SELECT doc_id FROM favorites WHERE user_id=?', (user['id'],))}
-        directory_scope = workspace.directory_scope(db, query['directory_id']) if query.get('directory_id') else None
-        visible = []
-        for row in db.execute("SELECT d.*,v.label,COALESCE((SELECT s.body FROM office_sessions s WHERE s.doc_id=d.id AND s.version_id=d.current_version AND s.saved IS NOT NULL AND s.state IN ('editing','ready','error') ORDER BY s.updated DESC LIMIT 1),v.body) AS body,u.username AS owner FROM documents d JOIN versions v ON v.id=d.current_version JOIN users u ON u.id=d.owner_id WHERE d.id NOT IN (SELECT doc_id FROM legacy_materials) ORDER BY d.updated DESC,d.id DESC"):
-            try:
-                access = document(db, user, row['id'])
-            except Error:
-                continue
-            item = dict(row); item.pop('body')
-            item['favorite'] = row['id'] in favorites
-            if query.get('favorite') == '1' and not item['favorite']:
-                continue
-            item['is_archived'] = bool(access['is_archived'])
-            visible.append(item)
-            searchable = (row['title'] + row['number'] + row['body']).lower()
-            if query.get('q', '').lower() not in searchable:
-                continue
-            if any(str(row[k]) != query[k] for k in ('state', 'owner_id') if query.get(k)):
-                continue
-            if directory_scope is not None and row['directory_id'] not in directory_scope:
-                continue
-            if query.get('tag', '') not in row['tags']:
-                continue
-            if query.get('from') and row['updated'] < query['from']:
-                continue
-            if query.get('to') and row['updated'][:10] > query['to']:
-                continue
-            result.append(item)
-        if query.get('sort') == 'title':
-            result.sort(key=lambda r: r['title'])
-        return result
+        return workspace.files(core,db,user,query)
     if len(parts) >= 3 and parts[:2] == ['api', 'documents']:
         doc_id = int(parts[2])
         doc = document(db, user, doc_id)
         action = parts[3] if len(parts) > 3 else ''
+        if action.startswith('studio'):
+            return studio.route(core, db, user, doc, action, method, data)
+        if studio.structured(db, doc_id) and method == 'POST' and action not in ('issues', 'issue-reply', 'issue-state', 'favorite', 'attachment', 'delete-attachment'):
+            raise Error('结构化项目请使用研制工作台操作，以保持正文、版本和审查一致', 409)
         if action == 'favorite' and method == 'POST':
             return workspace.favorite(core, db, user, doc, data)
         if action in ('issues','issue-reply','issue-state'):
@@ -419,13 +384,14 @@ def route(db, user, method, path, query, data):
         if action in ('opinion','resolve','evaluate','comments','comment-settings'):
             raise Error('已统一到评审意见，请使用评审事项与回复',410)
         if action in ('members','discussion-settings'):
+            if method=='POST': raise Error('请通过统一成员与评审页面操作',410)
             return accounts.route(core, db, user, doc, action, method, data)
-        if method == 'POST' and action in ('fork','merge','merge-preview','archive-branch','restore-branch','delete-version','version','restore','schedule','cancel-schedule'):
+        if method == 'POST' and action in ('fork','merge','merge-preview','archive-branch','restore-branch','delete-version','schedule','cancel-schedule'):
             raise Error('旧分支及多状态流程已停用，请使用统一在编稿和三阶段流程', 410)
         if method == 'POST' and action in ('transition','cycle-settings','next-cycle'):
             if db.execute('SELECT 1 FROM legacy_materials WHERE doc_id=?', (doc_id,)).fetchone():
                 raise Error('旧流程资料只读', 409)
-            return lifecycle.route(core, db, user, doc, action, data)
+            raise Error('请使用文件详情中的统一评审流程',410)
 
         if action == 'shares':
             document(db, user, doc_id, True)
@@ -484,6 +450,9 @@ def route(db, user, method, path, query, data):
             if action:
                 raise Error('接口不存在', 404)
             result = dict(doc)
+            result['project'] = studio.project(db, doc_id)
+            result['permissions']=workspace.permissions(core,db,user,doc)
+            result['metadata_fields']=workspace.fields(core,db,user,'GET',{})
             result['cycle'] = lifecycle.settings(db, doc_id)
             result['can_manage'] = accounts.manages(db,dict(user),doc)
             result['discussion_enabled'] = accounts.discussion(db,doc_id)
@@ -514,7 +483,7 @@ def route(db, user, method, path, query, data):
                 except Error:
                     pass
             result['transitions'] = [dict(r) for r in db.execute('SELECT * FROM transitions WHERE doc_id=? ORDER BY id DESC', (doc_id,))]
-            result['attachments'] = [{k:r[k] for k in ('id','version_id','name','sha256')} | {'size':object_store.size(r['data'])} for r in db.execute('SELECT a.id,a.version_id,a.name,a.sha256,a.data FROM attachments a JOIN versions v ON a.version_id=v.id WHERE v.doc_id=?', (doc_id,))]
+            result['attachments'] = [{k:r[k] for k in ('id','version_id','name','sha256','purpose','issue_id')} | {'size':object_store.size(r['data'])} for r in db.execute('SELECT a.id,a.version_id,a.name,a.sha256,a.data,a.purpose,a.issue_id FROM attachments a JOIN versions v ON a.version_id=v.id WHERE v.doc_id=?', (doc_id,))]
             result['schedules'] = [dict(r) for r in db.execute('SELECT * FROM schedules WHERE doc_id=? ORDER BY id DESC', (doc_id,))]
             return result
         current = db.execute('SELECT * FROM versions WHERE id=?', (doc['current_version'],)).fetchone()
@@ -533,6 +502,8 @@ def route(db, user, method, path, query, data):
             add_version(db, user, doc, {**data, 'body': room['body']}, current)
         elif action in ('save', 'version', 'restore', 'attachment', 'delete-attachment', 'metadata'):
             document(db, user, doc_id, True)
+            if action in ('attachment','delete-attachment') and data.get('expected_version') != doc['current_version']:
+                raise Error('版本已变化，请刷新后重试',409)
             if room and room['body'] != current['body'] and action != 'metadata':
                 raise Error('存在已同步的协作修改，请先在实时协作窗口保存版本', 409)
             if action not in ('version', 'restore'):
@@ -556,8 +527,14 @@ def route(db, user, method, path, query, data):
             elif action == 'attachment':
                 name, content = decode_file(data)
                 vid = add_version(db, user, doc, data, current)
+                if data.get('replace_id'):
+                    old=db.execute('SELECT name FROM attachments WHERE id=? AND version_id=?',(data['replace_id'],current['id'])).fetchone()
+                    if not old: raise Error('待替换附件不存在于当前版本',409)
+                    db.execute('DELETE FROM attachments WHERE version_id=? AND name=?',(vid,old['name']))
                 db.execute('DELETE FROM attachments WHERE version_id=? AND name=?', (vid, name))
-                db.execute('INSERT INTO attachments(version_id,name,data,sha256) VALUES(?,?,?,?)', (vid, name, object_store.put(content), hashlib.sha256(content).hexdigest()))
+                issue=data.get('issue_id') or None
+                if issue and not db.execute('SELECT 1 FROM review_issues WHERE id=? AND doc_id=?',(issue,doc_id)).fetchone(): raise Error('关联意见不存在')
+                db.execute('INSERT INTO attachments(version_id,name,data,sha256,purpose,issue_id) VALUES(?,?,?,?,?,?)',(vid,name,object_store.put(content),hashlib.sha256(content).hexdigest(),str(data.get('purpose','参考资料'))[:80],issue))
             else:
                 attachment = db.execute('SELECT * FROM attachments WHERE id=? AND version_id=?', (data.get('attachment_id'), current['id'])).fetchone()
                 if not attachment:
@@ -576,15 +553,15 @@ def route(db, user, method, path, query, data):
 
 
 def publish_due():
-    return lifecycle.tick(sys.modules[__name__])
+    return None  # All lifecycle changes now use the shared review workflow.
 
 def scheduler():
     while True:
         try:
-            publish_due()
+            backups.tick(sys.modules[__name__])
         except Exception as exc:
-            print('定时发布失败，将重试：' + str(exc), flush=True)
-        time.sleep(1)
+            print('定时备份失败，将重试：' + str(exc), flush=True)
+        time.sleep(30)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -647,6 +624,8 @@ class Handler(BaseHTTPRequestHandler):
                 filename = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css', '/collab.js': 'collab.js', '/office.js': 'office.js','/captcha.html':'captcha.html','/captcha.js':'captcha.js','/onboarding.js':'onboarding.js','/logo.png':'logo.png'}[path]
                 mime = {'/': 'text/html', '/app.js': 'text/javascript', '/style.css': 'text/css', '/collab.js': 'text/javascript', '/office.js': 'text/javascript','/captcha.html':'text/html','/captcha.js':'text/javascript','/onboarding.js':'text/javascript','/logo.png':'image/png'}[path]
                 return self.send(200, (ROOT / 'web' / filename).read_bytes(), mime if path=='/logo.png' else mime + '; charset=utf-8')
+            if method == 'GET' and path in ('/studio.js', '/studio.css','/management.js'):
+                return self.send(200, (ROOT / 'web' / path[1:]).read_bytes(), ('text/javascript' if path.endswith('.js') else 'text/css') + '; charset=utf-8')
             data = {}
             if method == 'POST':
                 # Custom header + no CORS prevents cross-site state-changing requests.
@@ -712,9 +691,33 @@ class Handler(BaseHTTPRequestHandler):
                     raise Error('请先登录', 401)
                 if method == 'POST':
                     db.execute('BEGIN IMMEDIATE')
+                if path == '/api/studio-export' and method == 'GET':
+                    fmt = query.get('format', 'xml')
+                    doc = studio.export_document(sys.modules[__name__],db,user,int(query.get('doc_id','0')),fmt,query.get('version_id'))
+                    if not studio.project(db, doc['id']):
+                        raise Error('此文档不是结构化研制项目', 404)
+                    payload, mime = studio.export(sys.modules[__name__], db, user, doc, fmt, query.get('version_id'))
+                    return self.send(200, payload, mime, {'Content-Disposition': 'attachment; filename="standard-' + str(doc['id']) + '.' + fmt + '"'})
                 if path == '/api/logout' and method == 'POST':
                     shared_cache.remove(db,token)
                     return self.send(200, {'ok': True}, headers={'Set-Cookie': 'session=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/'})
+                if path == '/api/audit-export' and method == 'GET':
+                    require_role(user,'admin')
+                    output=io.StringIO(); writer=csv.writer(output);writer.writerow(['时间','操作人','操作','文件编号','文件名称','详情'])
+                    offset=0
+                    while True:
+                        result=workspace.audit_listing(sys.modules[__name__],db,user,{**query,'offset':offset,'limit':200})
+                        for item in result['items']:
+                            values=[str(item.get(k) or '') for k in ('created','actor','action','number','title','detail')]
+                            writer.writerow(["'"+v if v[:1] in ('=','+','-','@','\t','\r') else v for v in values])
+                        offset+=len(result['items'])
+                        if offset>=result['total']: break
+                    audit(db,user,'导出审计日志',detail=str(offset)+'条')
+                    return self.send(200,'\ufeff'+output.getvalue(),'text/csv; charset=utf-8',{'Content-Disposition':'attachment; filename="audit.csv"'})
+                if path == '/api/backup-download' and method == 'GET':
+                    require_role(user,'admin'); target=backups.resolve(sys.modules[__name__],query.get('name'))
+                    audit(db,user,'下载完整备份',detail=target.name)
+                    return self.send(200,target.read_bytes(),'application/zip',{'Content-Disposition':'attachment; filename="'+target.name+'"'})
                 if path == '/api/backup' and method == 'GET':
                     require_role(user, 'admin')
                     if database.production():
@@ -729,8 +732,15 @@ class Handler(BaseHTTPRequestHandler):
                         copy.commit()
                         payload = copy.serialize()
                     return self.send(200, payload, 'application/octet-stream', {'Content-Disposition': 'attachment; filename="standards-backup.db"'})
-                if path == '/api/download' and method == 'GET':
-                    doc = document(db, user, int(query.get('doc_id', '0')))
+                if path in ('/api/download','/api/attachment-preview') and method == 'GET':
+                    preview=path=='/api/attachment-preview'
+                    did=int(query.get('doc_id','0'))
+                    try: doc=document(db,user,did)
+                    except Error as error:
+                        doc=db.execute('SELECT * FROM documents WHERE id=?',(did,)).fetchone()
+                        if not doc or str(doc['release_version'])!=query.get('version_id') or query.get('working') or query.get('office_key'): raise error
+                        workspace.check_access(sys.modules[__name__],db,user,doc,download=not preview,released=True)
+                    else: workspace.check_access(sys.modules[__name__],db,user,doc,download=not preview)
                     vid = int(query.get('version_id') or doc['release_version'] or doc['current_version'])
                     if query.get('working') == '1':
                         vid = doc['current_version']
@@ -757,7 +767,21 @@ class Handler(BaseHTTPRequestHandler):
                         if not file:
                             raise Error('附件不存在', 404)
                         content, name = file['data'], file['name']
-                    if not query.get('attachment_id') and query.get('format') in ('docx','pdf'):
+                    if preview:
+                        if not query.get('attachment_id'): raise Error('请选择预览附件')
+                        content=object_store.get(content); suffix=Path(name).suffix.lower()
+                        mime={'.pdf':'application/pdf','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp'}.get(suffix)
+                        if not mime:
+                            if suffix=='.docx': content=extract(name,content).encode()
+                            elif suffix in ('.txt','.csv','.json','.xml','.md','.log'): content=content.decode('utf-8',errors='replace').encode()
+                            else: raise Error('此格式暂不支持在线预览，请按权限下载查看',415)
+                            mime='text/plain; charset=utf-8'
+                        audit(db,user,'预览附件',doc['id'],str(file['id']))
+                        return self.send(200,content,mime,{'Content-Disposition':'inline'})
+                    if not query.get('attachment_id') and query.get('format') in ('docx','pdf') and studio.structured(db,doc['id']):
+                        content,mime=studio.export(sys.modules[__name__],db,user,doc,query['format'],vid)
+                        name=doc['number']+'-'+version['label']+'.'+query['format']
+                    elif not query.get('attachment_id') and query.get('format') in ('docx','pdf'):
                         content=object_store.get(content)
                         if name.endswith('.txt'):content=onlyoffice.make_docx(version['body'])
                         name=doc['number']+'-'+version['label']+'.docx'
@@ -785,7 +809,14 @@ def main():
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--backup', help='将一致性数据库快照写入新文件，可由任务计划定期调用')
     parser.add_argument('--restore', help='停服后恢复指定数据库；保留恢复前备份')
+    parser.add_argument('--restore-bundle', help='将完整备份包恢复到 --target 指定的新数据库文件')
+    parser.add_argument('--target', help='完整备份的恢复目标，必须是新文件')
     args = parser.parse_args()
+    if args.restore_bundle:
+        if not args.target: parser.error('恢复完整备份须提供 --target 新数据库路径')
+        backups.restore(sys.modules[__name__],args.restore_bundle,args.target)
+        print('恢复完成，已验证数据库与关联文件。停服后将 STANDARD_DB 指向新文件。')
+        return
     if database.production() or os.environ.get('STANDARD_ENV') == 'production':
         if args.restore or args.backup:
             raise RuntimeError('PostgreSQL 请使用腾讯云备份或 pg_dump/pg_restore，不能导入 SQLite 备份')

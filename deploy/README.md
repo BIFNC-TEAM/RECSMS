@@ -39,8 +39,12 @@ Redis：登录会话、接口限流。Redis 数据丢失会退出登录，不影
 编辑仍每5秒持久化；已上传 COS 后才提交数据库引用，COS 失败会保留旧保存稿并让回调重试。
 历史发布文件不会被覆盖；尚未入库的对象可能成为孤立文件，当前不自动清理，以避免误删引用文件。
 
-正式备份请开启腾讯云 PostgreSQL 自动备份/PITR，并为 COS 开启版本控制；数据库备份和 COS 都须保留，单独备份一方无法完整恢复。
-网页 SQLite 备份接口在 PostgreSQL 环境返回明确说明，不会生成不完整备份。
+正式备份应同时开启腾讯云 PostgreSQL 自动备份/PITR 和 COS 版本控制。
+系统管理页支持手动备份、定时备份和完整性校验。PostgreSQL 备份使用同一导出快照生成 `database.dump`，收集该快照引用的文件、附件和头像，并记录逐文件 SHA256；备份目录包含关键配置清单，不包含环境变量中的凭证。数据库中的业务配置仍属于敏感数据，仅管理员可下载。
+镜像通过 [PostgreSQL 官方签名仓库](https://www.postgresql.org/download/linux/debian/) 安装 PostgreSQL 18 客户端，与当前云数据库主版本对应。升级数据库主版本时须同步检查 `POSTGRES_CLIENT_MAJOR`，避免 `pg_dump` 客户端版本低于服务端。
+若服务器无法连接官方仓库，可设置 `RSMS_PGDG_REPO=https://mirrors.aliyun.com/postgresql/repos/apt` 使用镜像，仍验证 PostgreSQL 官方签名，不使用 `trusted=yes`。
+备份保存到 `/app/data/backups`，由 Swarm 命名卷 `rsms_platform-data` 持久化；重新部署不丢失。该卷仍位于本机，须另行复制备份到独立存储，不能替代异地备份。
+PostgreSQL 的网页校验验证归档结构及文件摘要；实际恢复演练需在隔离数据库中用 `pg_restore --no-owner --no-acl --exit-on-error` 恢复 `database.dump`，按清单回存不可变对象，再核对文档、版本、权限及关键配置。不要将演练目标设为正在服务的数据库。SQLite 可使用 `python server.py --restore-bundle /path/backup.zip --target /path/new-database.db` 恢复到新文件。
 暂采用单个平台副本；写事务用 PostgreSQL advisory lock 保持原流程一致性，自动保存任务有跨实例锁。
 
 ## 验证与回滚
@@ -50,11 +54,12 @@ curl -fsS https://rsms.openzoo.net/healthz
 curl -fsS https://office.rsms.openzoo.net/healthcheck
 ```
 
-以 admin 登录，创建文档、上传附件、协同编辑，在编辑器仍打开时下载确认自动保存，再验证公开/批准/发布/下一轮流程。
+以管理员和不同角色账号验证文档检索、附件、协同编辑和下载权限，再验证起草、提交评审、退回修改、评审通过、发布及新一轮修订。管理员还应验证备份和审计记录。正式发布稿只读，新一轮修订保留已发布版本。
 发布前配置未齐时只部署 Office HTTPS 入口：`sh deploy/deploy.sh --office-only`。
 更新只构建和更新 rsms 服务；请不要运行 `docker system prune` 或删除已有 Office 数据卷。
 平台镜像使用内容编号标签，避免同一标签重建后 Swarm 未更新容器。`.env` 及所有 `.env.*` 文件都不进入镜像；环境备份放在应用目录以外。
 更新使用 start-first：新副本健康后停止旧副本。验收通过后，只移除本平台已停止的旧容器及不再使用的 `rsms-platform` 旧镜像；不要执行全局镜像或数据卷清理。
+部署前把当前源代码、环境配置、服务定义和数据库快照保存在应用目录外的私有目录，记录旧镜像及目标 Git 提交；只发布已提交的代码。结构升级先在隔离数据库验证。服务回滚可使用 `docker service rollback rsms_platform`；若涉及数据迁移，镜像回滚不能替代数据库恢复，应先停写并由管理员根据部署前快照恢复。
 现有其它 Docker 服务保持原配置。
 
 ## ONLYOFFICE 10.0 修订预览兼容补丁

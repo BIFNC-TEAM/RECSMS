@@ -1,0 +1,50 @@
+test_invite_edit_manage_revoke_and_scoped_permissions (test.test_accounts.AccountsTest.test_invite_edit_manage_revoke_and_scoped_permissions) ... ok
+test_issue_threads_author_permissions_reopen_and_legacy_migration (test.test_accounts.AccountsTest.test_issue_threads_author_permissions_reopen_and_legacy_migration) ... ok
+test_legacy_members_migrate_once_and_duplicate_phone_is_rejected (test.test_accounts.AccountsTest.test_legacy_members_migrate_once_and_duplicate_phone_is_rejected) ... ok
+test_cos_private_roundtrip_and_integrity (test.test_cloud_storage.CloudStorageTest.test_cos_private_roundtrip_and_integrity) ... ok
+test_office_live_save_attachment_copy_and_frozen_release_use_cos_references (test.test_cloud_storage.CloudStorageTest.test_office_live_save_attachment_copy_and_frozen_release_use_cos_references) ... ok
+test_postgres_dialect_preserves_literals_and_precise_timestamps (test.test_cloud_storage.CloudStorageTest.test_postgres_dialect_preserves_literals_and_precise_timestamps) ... ok
+test_forcesave_persists_while_editor_open_and_recovers_cached_source (test.test_lifecycle.LifecycleTest.test_forcesave_persists_while_editor_open_and_recovers_cached_source) ... ok
+test_legacy_migration_preserves_materials_and_removes_parallel_editing (test.test_lifecycle.LifecycleTest.test_legacy_migration_preserves_materials_and_removes_parallel_editing) ... ok
+test_onlyoffice_shared_room_and_frozen_review_permissions (test.test_lifecycle.LifecycleTest.test_onlyoffice_shared_room_and_frozen_review_permissions) ... ok
+test_review_deadline_and_task_handling (test.test_lifecycle.LifecycleTest.test_review_deadline_and_task_handling) ... ok
+test_shared_edit_review_release_and_next_round (test.test_lifecycle.LifecycleTest.test_shared_edit_review_release_and_next_round) ... ok
+test_signed_office_save_and_frozen_publication (test.test_lifecycle.LifecycleTest.test_signed_office_save_and_frozen_publication) ... ok
+test_administrator_requires_existing_verified_user (test.test_management.ManagementTest.test_administrator_requires_existing_verified_user) ... ok
+test_tree_migration_preserves_content_and_access_restrictions (test.test_management.ManagementTest.test_tree_migration_preserves_content_and_access_restrictions) ... ok
+test_actual_patch_normalizes_modes_including_zero (test.test_office_review_fix.ReviewFixTest.test_actual_patch_normalizes_modes_including_zero) ... ok
+test_binding_is_authenticated_and_preserves_old_account (test.test_phone_auth.PhoneAuthTest.test_binding_is_authenticated_and_preserves_old_account) ... ok
+test_captcha_then_sms_hash_expiry_single_use_and_unique_account (test.test_phone_auth.PhoneAuthTest.test_captcha_then_sms_hash_expiry_single_use_and_unique_account) ... ok
+test_fail_closed_and_resend_limits (test.test_phone_auth.PhoneAuthTest.test_fail_closed_and_resend_limits) ... ok
+test_persistent_five_attempt_limit_and_http_cookie (test.test_phone_auth.PhoneAuthTest.test_persistent_five_attempt_limit_and_http_cookie) ... ok
+test_provider_diagnostics_do_not_expose_raw_response (test.test_phone_auth.PhoneAuthTest.test_provider_diagnostics_do_not_expose_raw_response) ... ok
+test_provider_failure_is_not_a_valid_code (test.test_phone_auth.PhoneAuthTest.test_provider_failure_is_not_a_valid_code) ... ok
+test_untrusted_forwarded_ip_is_ignored (test.test_phone_auth.PhoneAuthTest.test_untrusted_forwarded_ip_is_ignored) ... ok
+test_existing_business_flows_on_postgres (test.test_postgres.PostgresIntegrationTest.test_existing_business_flows_on_postgres) ... skipped 'Set RSMS_TEST_DATABASE_URL to run PostgreSQL integration'
+test_session_ttl_revocation_and_atomic_rate_limit (test.test_redis.RedisIntegrationTest.test_session_ttl_revocation_and_atomic_rate_limit) ... skipped 'Set RSMS_TEST_REDIS_URL for Redis integration'
+test_complete_review_release_and_revision (test.test_studio.StudioTest.test_complete_review_release_and_revision) ... ok
+test_figure_survives_sanitizing_and_word_export (test.test_studio.StudioTest.test_figure_survives_sanitizing_and_word_export) ... ok
+test_freeze_restore_attachment_and_export (test.test_studio.StudioTest.test_freeze_restore_attachment_and_export) ... ok
+test_import_preview_roundtrip_history_and_outline (test.test_studio.StudioTest.test_import_preview_roundtrip_history_and_outline) ... ok
+test_opinion_keeps_original_clause_and_detects_stale_selection (test.test_studio.StudioTest.test_opinion_keeps_original_clause_and_detects_stale_selection) ... ok
+test_rich_text_sanitizer_and_csv_injection (test.test_studio.StudioTest.test_rich_text_sanitizer_and_csv_injection) ... ok
+test_roles_locks_conflicts_and_legacy_bypass (test.test_studio.StudioTest.test_roles_locks_conflicts_and_legacy_bypass) ... ok
+test_audit_pagination_filters_and_roles (test.test_unified.UnifiedTest.test_audit_pagination_filters_and_roles) ... ok
+test_beijing_date_filters_and_subtree_depth (test.test_unified.UnifiedTest.test_beijing_date_filters_and_subtree_depth) ... ok
+test_complete_backup_restores_files_config_and_permissions (test.test_unified.UnifiedTest.test_complete_backup_restores_files_config_and_permissions) ... ok
+test_file_types_share_search_and_current_structured_text (test.test_unified.UnifiedTest.test_file_types_share_search_and_current_structured_text) ... ok
+test_http_preview_download_permissions_and_full_audit_export (test.test_unified.UnifiedTest.test_http_preview_download_permissions_and_full_audit_export) ... ok
+test_metadata_validation_and_owner_transfer (test.test_unified.UnifiedTest.test_metadata_validation_and_owner_transfer) ... ok
+test_multilevel_acl_caps_and_download_independence (test.test_unified.UnifiedTest.test_multilevel_acl_caps_and_download_independence) ... ok
+test_release_survives_private_revision_and_obsolete_relationship (test.test_unified.UnifiedTest.test_release_survives_private_revision_and_obsolete_relationship) ... ok
+test_restore_recovers_durable_word_autosave_and_clears_stale_session (test.test_unified.UnifiedTest.test_restore_recovers_durable_word_autosave_and_clears_stale_session) ... ok
+test_word_attachment_replacement_restore_and_diff (test.test_unified.UnifiedTest.test_word_attachment_replacement_restore_and_diff) ... ok
+test_optional_profile_and_validation (test.test_user_profile.ProfileTest.test_optional_profile_and_validation) ... ok
+test_favorites_are_personal_idempotent_and_never_bypass_access (test.test_workspace.WorkspaceTest.test_favorites_are_personal_idempotent_and_never_bypass_access) ... ok
+test_http_consent_gate_and_public_drafts (test.test_workspace.WorkspaceTest.test_http_consent_gate_and_public_drafts) ... ok
+test_taxonomy_is_idempotent_and_new_document_defaults_to_blank (test.test_workspace.WorkspaceTest.test_taxonomy_is_idempotent_and_new_document_defaults_to_blank) ... ok
+
+----------------------------------------------------------------------
+Ran 45 tests in 53.456s
+
+OK (skipped=2)

@@ -12,7 +12,7 @@ cd deploy
 docker stack deploy --resolve-image never -c office.stack.yaml rsms
 cd ..
 if [ "${1:-}" = '--office-only' ]; then exit 0; fi
-docker build --build-arg BASE_IMAGE="${RSMS_BASE_IMAGE:-mirror.ccs.tencentyun.com/library/node:22-bookworm-slim}" --build-arg APT_MIRROR="${RSMS_APT_MIRROR:-mirrors.tencentyun.com}" --build-arg PIP_INDEX_URL="${RSMS_PIP_INDEX_URL:-https://mirrors.cloud.tencent.com/pypi/simple}" -t rsms-platform:production .
+docker build --build-arg BASE_IMAGE="${RSMS_BASE_IMAGE:-mirror.ccs.tencentyun.com/library/node:22-bookworm-slim}" --build-arg APT_MIRROR="${RSMS_APT_MIRROR:-mirrors.tencentyun.com}" --build-arg PGDG_REPO="${RSMS_PGDG_REPO:-https://apt.postgresql.org/pub/repos/apt}" --build-arg PIP_INDEX_URL="${RSMS_PIP_INDEX_URL:-https://mirrors.cloud.tencent.com/pypi/simple}" -t rsms-platform:production .
 RSMS_PLATFORM_REV=$(docker image inspect rsms-platform:production --format '{{.Id}}' | cut -d: -f2 | cut -c1-16)
 RSMS_PLATFORM_IMAGE=rsms-platform:release-$RSMS_PLATFORM_REV
 docker tag rsms-platform:production "$RSMS_PLATFORM_IMAGE"

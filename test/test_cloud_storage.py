@@ -58,7 +58,7 @@ class CloudStorageTest(unittest.TestCase):
                 doc_id = call('documents',dict(number='COS-CHECK',title='COS',directory_id=1,label='V0.1',body='original',note='test'))['id']
                 path = 'documents/'+str(doc_id)
                 attachment = b'private attachment'
-                call(path+'/attachment',dict(name='test.txt',data=base64.b64encode(attachment).decode(),label='V0.2',note='attachment'))
+                call(path+'/attachment',dict(expected_version=call(path)['current_version'],name='test.txt',data=base64.b64encode(attachment).decode(),label='V0.2',note='attachment'))
                 self.assertEqual(call(path)['attachments'][-1]['size'],len(attachment))
                 raw = db.execute('SELECT data FROM attachments ORDER BY id DESC LIMIT 1').fetchone()[0]
                 self.assertTrue(raw.startswith(object_store.MAGIC))
@@ -85,9 +85,18 @@ class CloudStorageTest(unittest.TestCase):
                     self.assertEqual(db.execute('SELECT saved FROM office_sessions WHERE key=?',(opened['key'],)).fetchone()[0],ref)
                     payload['status']=2
                     callback()
-                for target in ('public','approved','published'):
-                    call(path+'/transition',dict(target=target,note='test'))
+                from datetime import datetime,timedelta,timezone
+                call('users',dict(username='expert',phone='13800009999',password='cloud-expert-test',role='reviewer'))
+                expert=dict(db.execute("SELECT * FROM users WHERE username='expert'").fetchone())
+                call(path+'/studio-team',dict(user_id=expert['id'],role='expert'))
+                def phase(target):
+                    p=call(path)['project']
+                    call(path+'/studio-stage',dict(target=target,note='test',expected_stage=p['stage'],revision=p['revision'],deadline=(datetime.now(timezone.utc)+timedelta(days=1)).isoformat()))
+                phase('review')
+                rid=call(path+'/studio')['rounds'][0]['id']
+                server.route(db,expert,'POST','/api/'+path+'/studio-vote',{},dict(round_id=rid,decision='approve',note='agree'))
+                phase('approval');phase('published')
                 released=call(path)['release_version']
                 self.assertEqual(object_store.get(db.execute('SELECT data FROM office_files WHERE version_id=?',(released,)).fetchone()[0]),content)
-                call(path+'/next-cycle',dict(label='V2-working',note='next'))
+                phase('drafting')
                 self.assertEqual(object_store.get(db.execute('SELECT data FROM office_files WHERE version_id=?',(call(path)['current_version'],)).fetchone()[0]),content)

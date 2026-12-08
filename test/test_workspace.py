@@ -50,6 +50,7 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(self.call(reader,'me')['onboarding_state'],'done')
         did=self.call(self.admin,'documents',dict(number='FAV',title='Favorite',directory_id=1,label='V0.1',note='initial'))['id']
         path='documents/'+str(did)
+        self.call(self.admin,path+'/studio-team',{'user_id':reader['id'],'role':'observer'})
         self.call(reader,path+'/favorite',{'favorite':True,'user_id':self.admin['id']})
         self.call(reader,path+'/favorite',{'favorite':True})
         self.assertEqual(len(self.call(reader,'documents',query={'favorite':'1'})),1)
@@ -60,8 +61,8 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(self.call(reader,'documents',query={'favorite':'1'}),[])
         self.call(reader,path+'/favorite',{'favorite':True})
         self.call(self.admin,'grants',dict(scope='document',target_id=did,user_id=self.admin['id'],access='read'))
-        self.assertEqual(len(self.call(reader,'documents',query={'favorite':'1'})),1)
-        self.assertFalse(self.call(reader,path)['can_edit'])
+        self.assertEqual(len(self.call(reader,'documents',query={'favorite':'1'})),0)
+        with self.assertRaises(server.Error): self.call(reader,path)
 
     def test_http_consent_gate_and_public_drafts(self):
         self.db.commit()

@@ -76,7 +76,7 @@ class Postgres:
             return Cursor(self.raw.execute('SELECT table_name AS name FROM information_schema.tables WHERE table_schema=current_schema()'))
         if re.match(r'(INSERT|UPDATE|DELETE|CREATE|ALTER)\b', sql, re.I):
             self.write_lock()
-        generated = {'users', 'directories', 'documents', 'versions', 'attachments', 'opinions', 'transitions', 'todos', 'grants', 'audit', 'evaluations', 'schedules', 'share_links', 'document_comments', 'review_issues', 'issue_events'}
+        generated = {'users', 'directories', 'documents', 'versions', 'attachments', 'opinions', 'transitions', 'todos', 'grants', 'audit', 'evaluations', 'schedules', 'share_links', 'document_comments', 'review_issues', 'issue_events', 'standard_rounds', 'standard_edits', 'metadata_fields'}
         match = re.match(r'INSERT(?: OR IGNORE)? INTO (\w+)\b', sql, re.I)
         inserted = bool(match and match[1] in generated)
         statement = postgres_sql(sql)
@@ -132,7 +132,7 @@ def job_lock(name):
         return
     import psycopg
     with psycopg.connect(os.environ['DATABASE_URL'], autocommit=True, connect_timeout=10) as db:
-        key = {'autosave': 2}[name]
+        key = {'autosave': 2,'backup':3}[name]
         locked = db.execute('SELECT pg_try_advisory_lock(18274, %s)', (key,)).fetchone()[0]
         try:
             yield locked

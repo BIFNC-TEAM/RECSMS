@@ -6,6 +6,9 @@ services:
     environment:
       STANDARD_ENV: production
       STANDARD_DB: /app/data/unused-local.db
+      STANDARD_BACKUP_DIR: /app/data/backups
+    volumes:
+      - platform-data:/app/data
     networks: [rsms-office]
     healthcheck:
       test: [CMD, python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=8)"]
@@ -60,3 +63,5 @@ networks:
     external: true
   rsms-office:
     external: true
+volumes:
+  platform-data:

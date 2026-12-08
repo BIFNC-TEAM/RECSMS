@@ -227,7 +227,7 @@ def open_editor(core, db, user, doc, data):
     editor = {'documentType': 'word', 'type': 'desktop', 'width': '100%', 'height': '100%',
               'document': {'fileType': 'docx', 'key': session['key'], 'title': doc['number'] + '-' + version['label'] + '.docx',
                            'url': config['platform_url'] + '/api/office/file?' + urlencode({'token': token}),
-                           'permissions': {'edit': direct_edit, 'review': writable, 'comment': writable, 'download': True, 'print': True,
+                           'permissions': {'edit': direct_edit, 'review': writable, 'comment': writable, 'download': core.workspace.permissions(core,db,user,doc)['download'], 'print': core.workspace.permissions(core,db,user,doc)['download'],
                                            **({'reviewGroups': []} if writable and not core.accounts.manages(db,dict(user),doc) else {})}},
               'editorConfig': {'mode': 'edit' if writable else 'view', 'lang': 'zh-CN', 'user': {'id': str(user['id']), 'name': user['username']},
                                'callbackUrl': config['platform_url'] + '/api/office/callback',
@@ -249,7 +249,7 @@ def compare(core, db, user, doc, data):
         versions.append(row)
     if versions[0]['id'] == versions[1]['id']:
         raise core.Error('请选择两个不同版本', 400)
-    original, revised = [open_editor(core, db, user, doc, {'version_id': v['id'], 'view': True, 'working': True}) for v in versions]
+    original, revised = [open_editor(core, db, user, doc, {'version_id': v['id'], 'view': True}) for v in versions]
     request = {'c': 'compare', 'fileType': 'docx', 'url': revised['config']['document']['url']}
     request['token'] = sign(request, ready(core, db)['secret'])
     original['comparison'] = request
@@ -461,6 +461,8 @@ def export_pdf(core,db,user,doc,vid,content):
 
 
 def upload(core, db, user, doc, data):
+    if data.get('expected_version') != doc['current_version']:
+        raise core.Error('当前稿已变化，请刷新后重新导入',409)
     core.document(db, user, doc['id'], True)
     core.editable(doc)
     guard(core, db, doc, 'upload')
