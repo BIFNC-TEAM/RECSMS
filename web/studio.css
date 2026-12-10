@@ -17,9 +17,13 @@
 .project-overview .stage-flow small{display:none}
 .project-overview .project-tabs{gap:18px;margin-bottom:16px}
 .project-overview .project-tabs button{padding:8px 3px;min-height:44px}
-.overview-columns{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.overview-columns{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
 .overview-columns>.studio-panel{padding:18px;margin-bottom:0}
 .overview-columns .panel-heading{margin-bottom:12px;gap:12px}
+.overview-columns>.studio-panel>.panel-heading{min-height:44px;align-items:center}
+.overview-columns .overview-stage{display:flex;flex-direction:column}
+.overview-columns .overview-stage>.panel-heading{flex:none}
+.overview-columns .overview-stage>.stage-progress{margin-top:auto}
 .overview-columns h2{font-size:17px}
 .overview-columns .project-meta{gap:12px 20px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .overview-columns .project-meta dt{margin-bottom:2px;color:var(--muted)}
