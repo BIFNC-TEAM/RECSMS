@@ -6,3 +6,34 @@
 @media(max-width:760px){.studio-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.metric{padding:18px}.metric strong{font-size:29px;margin:8px 0}.metric:after{top:24px;right:20px;width:7px;height:7px}.metric small{font-size:10px}.team-list{grid-template-columns:1fr}.editor-columns{display:block;min-height:0}.outline-pane{border-bottom:1px solid var(--line);border-right:0;padding:13px}.outline-pane #outline-list{display:flex;overflow-x:auto}.outline-item{width:auto;flex-shrink:0;max-width:190px}.outline-tip{display:none}.outline-pane input{margin-bottom:8px}.paper-stage{padding:12px}.standard-paper{min-height:450px;padding:25px 20px}.clause-title-inputs input{font-size:16px}.editor-toolbar{padding:12px 10px}.editor-toolbar .row{gap:7px}.properties-pane{padding:16px}.check-list{display:block}.deliverable-grid{grid-template-columns:1fr;gap:12px}.version-card{flex-wrap:wrap;gap:12px}.version-card .row{margin-left:22px}.task-row{align-items:flex-start;flex-wrap:wrap}.project-meta{gap:18px}.stage-flow li{min-width:120px}.stage-actions button{min-height:40px}.is-fullscreen .editor-columns{display:block}.is-fullscreen .paper-stage{overflow:visible}.format-toolbar{padding:9px 10px}.rich-body{font-size:15px;min-height:300px}.review-card,.round-card{padding:15px}}
 
 .studio-table td:first-child>a{display:block;min-height:24px;padding:2px 0}.directory-panel button{overflow-wrap:anywhere}
+
+/* Keep the overview's key information, team and stage actions together above the fold. */
+.studio-main:has(>.project-overview){padding-top:16px;padding-bottom:20px}
+.project-overview .studio-heading{margin-bottom:12px;gap:16px}
+.project-overview .studio-heading>div:first-child{min-width:0}
+.project-overview .studio-heading .eyebrow{display:none}
+.project-overview .studio-heading h1{font-size:22px;margin-bottom:4px}
+.project-overview .stage-flow{padding:12px 16px;margin-bottom:12px}
+.project-overview .stage-flow small{display:none}
+.project-overview .project-tabs{gap:18px;margin-bottom:16px}
+.project-overview .project-tabs button{padding:8px 3px;min-height:44px}
+.overview-columns{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.overview-columns>.studio-panel{padding:18px;margin-bottom:0}
+.overview-columns .panel-heading{margin-bottom:12px;gap:12px}
+.overview-columns h2{font-size:17px}
+.overview-columns .project-meta{gap:12px 20px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.overview-columns .project-meta dt{margin-bottom:2px;color:var(--muted)}
+.overview-columns .team-heading{margin-top:16px;padding-top:14px}
+.overview-columns .team-title{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 14px;min-width:0}
+.overview-columns .team-title .muted{font-size:12px}
+.overview-columns .team-list{gap:8px}
+.overview-columns .team-person{padding:8px 10px;min-width:0;flex-wrap:wrap}
+.overview-columns .team-person>div{min-width:0;overflow-wrap:anywhere}
+.overview-columns .stage-actions{gap:8px;margin:14px 0}
+.overview-columns .stage-actions button{min-height:44px;white-space:normal}
+.overview-columns .quality-summary{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:12px;margin-top:14px}
+.overview-columns .quality-summary p{margin:0}
+.overview-columns .studio-panel>p{margin-bottom:10px}
+@media(min-width:1440px){.overview-columns .project-meta{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1000px){.overview-columns{grid-template-columns:1fr}.project-overview .studio-heading{align-items:flex-start;flex-wrap:wrap}}
+@media(max-width:760px){.overview-columns>.studio-panel{padding:16px}.overview-columns .project-meta{grid-template-columns:1fr}.overview-columns .team-list{grid-template-columns:1fr}.project-overview .studio-heading h1{font-size:20px}.project-overview .studio-heading>.row{gap:8px}.project-overview .stage-flow{padding:12px}.project-overview .project-tabs{gap:16px}.overview-columns .team-title{align-items:flex-start;flex-direction:column}}
