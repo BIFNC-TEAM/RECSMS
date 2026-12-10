@@ -100,7 +100,44 @@ async function boot(){
     await renderRoute();
   }catch(error){toast(error.message);app.textContent='加载失败，请刷新重试';}
 }
-function startTutorial(){StandardsOnboarding.open({api,onFinish:state=>{me.onboarding_state=state;}});}
+let tutorialPreparing=false;
+async function startTutorial(){
+ if(tutorialPreparing||StandardsOnboarding.isOpen()||!Studio.leave())return;
+ tutorialPreparing=true;
+ try{
+  const list=(await api('documents')).filter(d=>d.project&&!d.release_only),activeId=Number(currentHash().match(/^file\/(\d+)/)?.[1]);
+  const candidates=[...list].sort((a,b)=>(b.id===activeId)-(a.id===activeId));
+  let chosen=null;
+  for(const document of candidates.slice(0,6)){
+   const model=await api(`documents/${document.id}/studio`),canDemonstrateEdit=model.can_edit&&(model.editor_type==='word'?model.pdf_available:model.clauses.length>0);
+   if(!chosen)chosen={document,model};
+   if(canDemonstrateEdit){chosen={document,model};break;}
+  }
+  const navigationSteps=[
+   ['home','工作台','查看最近更新的标准文件、标准目录和待办消息。','home'],
+   ['files','标准文件','按目录检索标准文件，进入正文、版本和评审意见。','directory'],
+   ['tasks','任务与消息','集中处理评审待办，查看与文件有关的协作通知。','tasks'],
+   ['favorites','我的收藏','快速找到已加星标的文件，收藏只影响自己的清单。','favorites'],
+   ['help','帮助中心','查阅操作说明，需要时可重新打开新手教程。','help'],
+   ...(me.role==='admin'?[['admin','管理中心','维护账号、标准目录和访问授权。此入口仅管理员可见。','admin']]:[]),
+   ['profile','个人中心','设置昵称、头像和个人资料，查看手机号绑定状态。','profile']
+  ];
+  const steps=navigationSteps.map(([page,title,text,scene])=>({title,text,page,scene,target:`.app-sidebar [data-page="${page}"]`}));
+  if(chosen){
+   const {document:d,model:m}=chosen,base=`file/${d.id}/`,editable=m.can_edit&&(m.editor_type==='word'?m.pdf_available:m.clauses.length>0);
+   steps.push({title:'打开文件',text:'点击“打开文件”，进入文件详情。正文、版本和评审意见都在这里。',page:'files?q='+encodeURIComponent(d.number),target:`.studio-table button[data-page="${base}overview"]`,scene:'directory'});
+   if(editable)steps.push({title:'文档编辑',text:m.editor_type==='word'?'点击“打开协作编辑”修改 Word 正文，编辑时自动保存至平台。':'在左侧大纲选择条款，在正文中修改内容后，点击“保存条款”。',page:base+'authoring',target:m.editor_type==='word'?'[data-studio="word-edit"]:not(:disabled)':'[data-studio="save-clause"]:not(:disabled)',scene:'editor'});
+   else steps.push({title:'查看正文',text:'点击“正文”，查阅当前文件内容。可编辑的文件还会显示编写入口。',page:base+'overview',target:'[data-studio="tab"][data-tab-name="authoring"]',scene:'editor'});
+   if(m.can_manage&&m.can_edit)steps.push({title:'保存版本',text:'点击“保存当前版本”，填写版本号和变更说明，留存本次修改。',page:base+'versions',target:'[data-studio="snapshot"]:not(:disabled)',scene:'review'});
+   else steps.push({title:'查看历史版本',text:'点击历史版本的“查看”，核对当时保存的正文。',page:base+'versions',target:'[data-studio="version-preview"]',scene:'review'});
+   if(m.can_comment)steps.push({title:'提出评审意见',text:'点击“提出意见”，填写问题及建议。后续回复和处理结果也在这里查看。',page:base+'opinions',target:'[data-studio="new-issue"]:not(:disabled)',scene:'tasks'});
+  }else{
+   steps.push({title:'检索文件',text:'输入编号、名称或正文关键词，点击“检索标准”查找文件。',page:'home',target:'#home-search button',scene:'search'});
+   if(['admin','editor'].includes(me.role))steps.push({title:'新建文件',text:'点击“新建标准文件”，选择正文类型并填写标准信息。',page:'files',target:'[data-studio="create"]',scene:'directory'});
+  }
+  StandardsOnboarding.open({steps,api,onFinish:state=>{me.onboarding_state=state;},navigate:async hash=>{if(currentHash()!==hash)await navigate(hash,true);},onClose:()=>{if(currentHash().endsWith('/authoring'))renderRoute();}});
+ }finally{tutorialPreparing=false;}
+}
 function versionFields(){return field('label','版本号','text','','required maxlength="80"')+field('note','变更说明','text','','required maxlength="2000"');}
 function dateTimeInput(value){return value?new Date(Date.parse(value)+8*3600000).toISOString().slice(0,16):'';}
 function detail(id){return navigate('file/'+id+'/overview');}
@@ -117,7 +154,7 @@ document.addEventListener('click',async e=>{
    if(name==='logout'){if(!Studio.leave())return;await api('logout',{});me=null;history.replaceState(null,'','#home');await login();}
    else if(name==='profile')await navigate('profile');
    else if(name==='bind-phone')await navigate('bind-phone');
-   else if(name==='start-tour')startTutorial();
+   else if(name==='start-tour')await startTutorial();
    else if(name==='menu'){const open=document.body.classList.toggle('nav-open');b.setAttribute('aria-expanded',String(open));}
   }
  }catch(error){toast(error.message);}

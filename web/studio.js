@@ -72,7 +72,7 @@ const Studio = (() => {
   function render(){
     const tabs=[['overview','基本信息与成员'],['authoring','正文'],['opinions','评审意见'],['reviews','专家结论'],['versions','版本记录'],['files','附件与导出'],['history','办理记录']];
     chrome(`<div class="${section==='overview'?'project-overview':''}">${heading(esc(current.title),[current.number,model.standard_type,model.committee].filter(Boolean).map(esc).join(' / '),`<span>${stageBadge(model)}</span>${button('favorite',current.favorite?'★ 已收藏':'☆ 收藏')}${button('projects','返回文件列表')}`)}${flow(model)}<div class="project-tabs" role="tablist" aria-label="项目功能">${tabs.map(([k,v])=>`<button role="tab" aria-selected="${section===k}" class="${section===k?'active':''}" data-studio="tab" data-tab-name="${k}">${v}${k==='opinions'?`<span>${current.issues.filter(i=>i.state==='open').length}</span>`:''}</button>`).join('')}</div><div id="project-content">${({overview:overview,authoring:editor,opinions:opinions,reviews:reviews,versions:versions,files:files,history:history}[section]||overview)()}</div></div>`,'projects');
-    if(section==='authoring'){if(model.editor_type==='word'){if(model.pdf_available)StandardsOffice.mount({id:current.id,version:current.current_version,api});}else{document.body.classList.toggle('studio-fullscreen',fullEditor);bindEditor();}}
+    if(section==='authoring'&&!window.StandardsOnboarding?.isOpen()){if(model.editor_type==='word'){if(model.pdf_available)StandardsOffice.mount({id:current.id,version:current.current_version,api});}else{document.body.classList.toggle('studio-fullscreen',fullEditor);bindEditor();}}
   }
   function overview(){
     const sequence=model.extended?['proposal','planning','drafting','consultation','review','approval','published']:['drafting','review','approval','published'];const next=sequence[sequence.indexOf(model.stage)+1];
@@ -188,7 +188,7 @@ const Studio = (() => {
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&fullEditor&&!modal.open){fullEditor=false;document.body.classList.remove('studio-fullscreen');document.querySelector('.authoring-workspace')?.classList.remove('is-fullscreen');const b=document.querySelector('[data-studio="full-editor"]');if(b)b.textContent='全屏编写';}});
   let lastSave=Date.now();
   setInterval(async()=>{
-    if(!current||page!=='files'||model.editor_type==='word'||section!=='authoring'||tickBusy||document.hidden)return;
+    if(window.StandardsOnboarding?.isOpen()||!current||page!=='files'||model.editor_type==='word'||section!=='authoring'||tickBusy||document.hidden)return;
     tickBusy=true;const docId=current.id,nav=navigation;
     try{
       if(lockHeld)await call('lock',{id:clauseId,client_id:clientId});
